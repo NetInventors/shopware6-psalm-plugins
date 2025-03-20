@@ -1,0 +1,29 @@
+{
+  "name": "netinventors/shopware6-psalm-plugins",
+  "description": "Shopware 6 psalm plugins",
+  "license": "MPL-2.0",
+  "authors": [
+    {
+      "name": "Net Inventors GmbH",
+      "homepage": "https://www.netinventors.de",
+      "role": "Manufacturer"
+    }
+  ],
+  "config": {
+    "allow-plugins": {
+      "bamarni/composer-bin-plugin": true,
+      "symfony/runtime": true
+    }
+  },
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "require": {
+    "php": ">=8.2",
+    "vimeo/psalm": "^5.20.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "NetInventors\\Shopware6PsalmPlugins\\": "src/"
+    }
+  }
+}
