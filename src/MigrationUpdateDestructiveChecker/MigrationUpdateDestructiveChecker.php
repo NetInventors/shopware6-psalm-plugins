@@ -10,7 +10,6 @@ use NetInventors\Shopware6PsalmPlugins\MigrationUpdateDestructiveChecker\Issue\D
 use NetInventors\Shopware6PsalmPlugins\MigrationUpdateDestructiveChecker\Issue\DangerousDestructiveTruncateQuery;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Stmt\Expression;
-use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\DocComment;
 use Psalm\Exception\DocblockParseException;
@@ -194,16 +193,5 @@ class MigrationUpdateDestructiveChecker implements AfterFunctionLikeAnalysisInte
                 }
             }
         }
-    }
-
-    private static function isSubclassOf(Codebase $codebase, array $parentClasses, string $class): bool
-    {
-        foreach ($parentClasses as $parentClass) {
-            if ($parentClass === $class || $codebase->classExtends($parentClass, $class)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
