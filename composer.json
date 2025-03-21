@@ -19,6 +19,8 @@
   "prefer-stable": true,
   "require": {
     "php": ">=8.2",
+    "ext-simplexml": "*",
+    "symfony/polyfill-php84": "*",
     "vimeo/psalm": "^5.20.0"
   },
   "autoload": {

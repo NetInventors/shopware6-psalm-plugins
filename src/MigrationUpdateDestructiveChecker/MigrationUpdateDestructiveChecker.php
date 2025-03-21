@@ -4,17 +4,18 @@ declare(strict_types=1);
 
 namespace NetInventors\Shopware6PsalmPlugins\MigrationUpdateDestructiveChecker;
 
+use Doctrine\DBAL\Connection;
 use NetInventors\Shopware6PsalmPlugins\MigrationUpdateDestructiveChecker\Issue\DangerousDestructiveDeleteQuery;
 use NetInventors\Shopware6PsalmPlugins\MigrationUpdateDestructiveChecker\Issue\DangerousDestructiveDropTableQuery;
 use NetInventors\Shopware6PsalmPlugins\MigrationUpdateDestructiveChecker\Issue\DangerousDestructiveTruncateQuery;
-use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\MethodCall;
-use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Expression;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\DocComment;
 use Psalm\Exception\DocblockParseException;
+use Psalm\Internal\Analyzer\Statements\ExpressionAnalyzer;
+use Psalm\Internal\Analyzer\StatementsAnalyzer;
 use Psalm\Issue\InvalidDocblock;
 use Psalm\IssueBuffer;
 use Psalm\Plugin\EventHandler\AfterFunctionLikeAnalysisInterface;
@@ -22,11 +23,16 @@ use Psalm\Plugin\EventHandler\Event\AfterFunctionLikeAnalysisEvent;
 use Psalm\Plugin\PluginEntryPointInterface;
 use Psalm\Plugin\RegistrationInterface;
 use Psalm\StatementsSource;
-use Psalm\Storage\ClassLikeStorage;
 use Shopware\Core\Framework\Migration\MigrationStep;
 
 class MigrationUpdateDestructiveChecker implements AfterFunctionLikeAnalysisInterface, PluginEntryPointInterface
 {
+    private const MIGRATION_METHODS_TO_SCAN = [ 'update' => true, 'updatedestructive' => true ];
+
+    private const POSSIBLE_DESTRUCTIVE_METHODS_TO_SCAN = [ 'executestatement' => true, 'executequery' => true ];
+
+    private const REGULAR_EXPRESSION = '/((?P<delete>delete(?:\s+low_priority|\s+quick|\s+ignore)*\s*from)|(?P<drop>drop(?:\s+temporary)?\s*table)|(?P<truncate>truncate(?:\s+table)?))/i';
+
     public function __invoke(RegistrationInterface $registration, \SimpleXMLElement|null $config = null): void
     {
         $registration->registerHooksFromClass(self::class);
@@ -41,16 +47,19 @@ class MigrationUpdateDestructiveChecker implements AfterFunctionLikeAnalysisInte
             return null;
         }
 
-        $codebase     = $event->getCodebase();
-        $classStorage = $codebase->classlike_storage_provider->get($className);
+        $codebase = $event->getCodebase();
 
-        if (!self::isSubclassOfMigrationStep($classStorage, $codebase)) {
+        if (!$codebase->classExtends($className, MigrationStep::class)) {
             return null;
         }
 
-        $functionStorage = $event->getFunctionLikeStorage();
+        $functionStorage     = $event->getFunctionLikeStorage();
+        $migrationMethodName = \strtolower($functionStorage->cased_name);
 
-        if ('updatedestructive' !== \strtolower($functionStorage->cased_name)) {
+        if (
+            !isset(self::MIGRATION_METHODS_TO_SCAN[$migrationMethodName])
+            || !self::MIGRATION_METHODS_TO_SCAN[$migrationMethodName]
+        ) {
             return null;
         }
 
@@ -60,36 +69,64 @@ class MigrationUpdateDestructiveChecker implements AfterFunctionLikeAnalysisInte
             return null;
         }
 
+        $context = $event->getContext();
+
         foreach ($statements as $stmt) {
             if (!$stmt instanceof Expression) {
                 continue;
             }
 
-            if ($stmt->expr instanceof Assign) {
-                if (!$stmt->expr->expr instanceof String_) {
+            if ($stmt->expr instanceof MethodCall) {
+                $possibleDestructiveMethodName = \strtolower($stmt->expr->name->name);
+
+                if (
+                    !isset(self::POSSIBLE_DESTRUCTIVE_METHODS_TO_SCAN[$possibleDestructiveMethodName])
+                    || !self::POSSIBLE_DESTRUCTIVE_METHODS_TO_SCAN[$possibleDestructiveMethodName]
+                ) {
                     continue;
                 }
 
-                self::analyzeStatement($stmt->expr->expr->getAttribute('rawValue'), $statementsSource, $stmt);
+                $varName = "\${$stmt->expr->var->name}";
 
-                continue;
-            }
-
-            if ($stmt->expr instanceof MethodCall) {
-                foreach ($stmt->expr->args as $arg) {
-                    if (!$arg->value instanceof String_) {
-                        continue;
-                    }
-
-                    self::analyzeStatement($arg->value->getAttribute('rawValue'), $statementsSource, $stmt);
+                if (!isset($context->vars_in_scope[$varName])) {
+                    continue;
                 }
+
+                $var  = $context->vars_in_scope[$varName];
+                $type = $var->getId();
+
+                if (
+                    Connection::class !== $type
+                    && !$codebase->classExtends($type, Connection::class)
+                ) {
+                    continue;
+                }
+
+                $arg = \array_find(
+                    $stmt->expr->args,
+                    static fn (\PhpParser\Node\Arg $arg) => 'sql' === $arg->name?->name
+                ) ?? $stmt->expr->args[0] ?? null;
+
+                if (null === $arg) {
+                    continue;
+                }
+
+                $analyzer = new StatementsAnalyzer($statementsSource, $statementsSource->getNodeTypeProvider());
+
+                ExpressionAnalyzer::analyze($analyzer, $arg->value, $context,);
+
+                $exprType = $analyzer->node_data->getType($arg->value);
+
+                if (null === $exprType) {
+                    continue;
+                }
+
+                self::analyzeStatement($exprType->getSingleStringLiteral()->value, $statementsSource, $stmt);
             }
         }
 
         return null;
     }
-
-    private const REGULAR_EXPRESSION = '/((?P<delete>delete(?:\s+low_priority|\s+quick|\s+ignore)*\s*from)|(?P<drop>drop(?:\s+temporary)?\s*table)|(?P<truncate>truncate(?:\s+table)?))/i';
 
     private static function analyzeStatement(
         string|null $value,
@@ -159,12 +196,10 @@ class MigrationUpdateDestructiveChecker implements AfterFunctionLikeAnalysisInte
         }
     }
 
-    private static function isSubclassOfMigrationStep(ClassLikeStorage $classStorage, Codebase $codebase): bool
+    private static function isSubclassOf(Codebase $codebase, array $parentClasses, string $class): bool
     {
-        $migrationClass = MigrationStep::class;
-
-        foreach ($classStorage->parent_classes as $parentClass) {
-            if ($parentClass === $migrationClass || $codebase->classExtends($parentClass, $migrationClass)) {
+        foreach ($parentClasses as $parentClass) {
+            if ($parentClass === $class || $codebase->classExtends($parentClass, $class)) {
                 return true;
             }
         }
