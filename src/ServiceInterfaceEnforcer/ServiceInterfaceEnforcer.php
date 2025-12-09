@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace NetInventors\Shopware6PsalmPlugins\ServiceInterfaceEnforcer;
 
 use NetInventors\Shopware6PsalmPlugins\ServiceInterfaceEnforcer\Issue\ConcreteServiceInjectedInsteadOfInterface;
+use NetInventors\Shopware6PsalmPlugins\ServiceInterfaceEnforcer\Issue\UnnecessaryConcreteServiceInjectedInsteadOfInterfaceSupression;
 use NetInventors\Shopware6PsalmPlugins\Util\SuppressedIssuesResolver;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassMethod;
@@ -19,6 +20,7 @@ class ServiceInterfaceEnforcer implements AfterFunctionLikeAnalysisInterface, Pl
 {
     public function __invoke(RegistrationInterface $registration, \SimpleXMLElement|null $config = null): void
     {
+        ServiceInterfaceEnforcerConfig::init($config);
         $registration->registerHooksFromClass(self::class);
     }
 
@@ -62,13 +64,44 @@ class ServiceInterfaceEnforcer implements AfterFunctionLikeAnalysisInterface, Pl
                 continue;
             }
 
+            $suppressed = SuppressedIssuesResolver::getSuppressedIssuesFromNode($param, $statementsSource);
+
+            if (\in_array('ConcreteServiceInjectedInsteadOfInterface', $suppressed, true)) {
+                $unneccessarySuppresses = ServiceInterfaceEnforcerConfig::filterUnsuppressedInterfaces(
+                    $storage->direct_class_interfaces,
+                );
+
+                if ([] !== $unneccessarySuppresses) {
+                    IssueBuffer::accepts(
+                        new UnnecessaryConcreteServiceInjectedInsteadOfInterfaceSupression(
+                            \sprintf(
+                                'Unnecessary usage of @psalm-suppress ConcreteServiceInjectedInsteadOfInterface, interface(s) "%s" was/were suppressed via plugin configuration.',
+                                \implode('", "', $unneccessarySuppresses),
+                            ),
+
+                            new CodeLocation($statementsSource, $param->type),
+                        ),
+                    );
+
+                    continue;
+                }
+            }
+
+            $interfaces = ServiceInterfaceEnforcerConfig::filterSuppressedInterfaces(
+                $storage->direct_class_interfaces,
+            );
+
+            if ([] === $interfaces) {
+                continue;
+            }
+
             IssueBuffer::accepts(
                 new ConcreteServiceInjectedInsteadOfInterface(
                     "Concrete service $fqcn is injected although it implements an interface. Please inject the interface instead.",
                     new CodeLocation($statementsSource, $param->type),
                 ),
 
-                SuppressedIssuesResolver::getSuppressedIssuesFromNode($param, $statementsSource),
+                $suppressed,
             );
         }
 
