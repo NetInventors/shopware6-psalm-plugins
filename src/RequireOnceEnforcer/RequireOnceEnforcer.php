@@ -20,7 +20,7 @@ class RequireOnceEnforcer implements AfterExpressionAnalysisInterface, PluginEnt
         $registration->registerHooksFromClass(self::class);
     }
 
-    public static function afterExpressionAnalysis(AfterExpressionAnalysisEvent $event): ?bool
+    public static function afterExpressionAnalysis(AfterExpressionAnalysisEvent $event): bool|null
     {
         $expr = $event->getExpr();
 
@@ -42,7 +42,7 @@ class RequireOnceEnforcer implements AfterExpressionAnalysisInterface, PluginEnt
                 new CodeLocation($statementsSource, $expr)
             ),
 
-            $statementsSource->getSuppressedIssues()
+            $statementsSource->getSuppressedIssues(),
         );
 
         return null;
