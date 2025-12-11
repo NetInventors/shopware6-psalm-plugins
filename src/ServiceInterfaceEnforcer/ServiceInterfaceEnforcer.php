@@ -58,6 +58,10 @@ class ServiceInterfaceEnforcer implements AfterFunctionLikeAnalysisInterface, Pl
                 continue;
             }
 
+            if (\in_array($fqcn, ServiceInterfaceEnforcerConfig::getSuppressedInterfaces(), true)) {
+                continue;
+            }
+
             $storage = $codebase->classlike_storage_provider->get($fqcn);
 
             if ([] === $storage->direct_class_interfaces) {

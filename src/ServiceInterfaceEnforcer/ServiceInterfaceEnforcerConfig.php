@@ -29,6 +29,11 @@ final class ServiceInterfaceEnforcerConfig
         }
     }
 
+    public static function getSuppressedInterfaces(): array
+    {
+        return self::$suppressedInterfaces;
+    }
+
     public static function filterUnsuppressedInterfaces(array $interfaces): array
     {
         if ([] === self::$suppressedInterfaces || [] === $interfaces) {
