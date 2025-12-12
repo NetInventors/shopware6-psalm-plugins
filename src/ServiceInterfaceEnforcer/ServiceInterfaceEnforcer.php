@@ -75,7 +75,9 @@ class ServiceInterfaceEnforcer implements AfterFunctionLikeAnalysisInterface, Pl
                     $storage->direct_class_interfaces,
                 );
 
-                if ([] !== $unneccessarySuppresses) {
+                $diff = \array_diff($storage->direct_class_interfaces, $unneccessarySuppresses);
+
+                if ([] !== $unneccessarySuppresses && [] === $diff) {
                     IssueBuffer::accepts(
                         new UnnecessaryConcreteServiceInjectedInsteadOfInterfaceSupression(
                             \sprintf(
