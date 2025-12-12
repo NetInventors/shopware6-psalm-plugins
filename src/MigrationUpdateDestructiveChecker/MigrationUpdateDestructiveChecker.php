@@ -53,7 +53,10 @@ class MigrationUpdateDestructiveChecker implements AfterFunctionLikeAnalysisInte
         }
 
         $functionStorage     = $event->getFunctionLikeStorage();
-        $migrationMethodName = \strtolower($functionStorage->cased_name);
+        $migrationMethodName = null === $functionStorage->cased_name
+            ? 'closure'
+            : \strtolower($functionStorage->cased_name)
+        ;
 
         if (
             !isset(self::MIGRATION_METHODS_TO_SCAN[$migrationMethodName])
